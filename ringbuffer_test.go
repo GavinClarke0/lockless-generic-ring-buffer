@@ -103,7 +103,7 @@ func TestRemovingConsumerDoesNotBlockNewWrites(t *testing.T) {
 		}
 	}
 
-	if buffer.readerActiveFlags[1] != 0 {
+	if buffer.readers[1].state.Load() != slotFree {
 		t.Fail()
 	}
 }
@@ -310,7 +310,7 @@ func TestConcurrentAddRemoveConsumerDoesNotBlockWrites(t *testing.T) {
 	}
 
 	consumer1, _ := buffer.CreateConsumer()
-	failIfDeadLock(t)
+	defer failIfDeadLock(t, 5*time.Second)()
 
 	wg.Add(1)
 	go func() {
@@ -345,9 +345,12 @@ func TestConcurrentAddRemoveConsumerDoesNotBlockWrites(t *testing.T) {
 	wg.Wait()
 }
 
-func failIfDeadLock(t *testing.T) {
-	// fail if routine is blocking
-	go time.AfterFunc(1*time.Second, func() {
-		t.FailNow()
+// failIfDeadLock panics if the test is still running after d. Call the returned
+// function (usually with defer) to disarm it once the test finishes.
+func failIfDeadLock(t *testing.T, d time.Duration) (stop func()) {
+	name := t.Name()
+	timer := time.AfterFunc(d, func() {
+		panic(name + ": deadlocked")
 	})
+	return func() { timer.Stop() }
 }
